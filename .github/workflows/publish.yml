@@ -1,0 +1,41 @@
+name: Publish
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Pack the vanilla game data into the branch liberty
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout the scripts
+        uses: actions/checkout@v7
+        with:
+          path: scripts
+          persist-credentials: false
+
+      - name: Checkout the vanilla game data
+        uses: actions/checkout@v7
+        with:
+          ref: vanilla
+          path: vanilla
+
+      - name: Install zstd
+        run: command -v zstd || (sudo apt-get update && sudo apt-get install -y zstd)
+
+      - name: Pack and push
+        working-directory: vanilla
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 ../scripts/publish.py . "$RUNNER_TEMP/archive" --push origin --raw "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/"
