@@ -30,14 +30,15 @@ def tar_header(name, size):
 
 
 def frame(zstd, folder, names, last):
-    tar = bytearray()
+    tar, hashes = bytearray(), {}
     for name in names:
         content = (folder / name).read_bytes()
+        hashes[name] = hashlib.sha256(content).hexdigest()
         tar += tar_header(name, len(content)) + content + bytes(-len(content) % 512)
     if last:
         tar += bytes(1024)
     compressed = subprocess.run([zstd, "-q", "-19", "-c"], input=tar, check=True, capture_output=True).stdout
-    return tar, compressed
+    return tar, compressed, hashes
 
 
 class Chunks:
@@ -78,13 +79,14 @@ def pack(zstd, folder, output):
         filled += member
     shutil.rmtree(output, ignore_errors=True)
     output.mkdir(parents=True)
-    chunks, version, frames = Chunks(output), hashlib.sha256(), []
+    chunks, version, frames, hashes = Chunks(output), hashlib.sha256(), [], {}
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-        for tar, compressed in pool.map(lambda index: frame(zstd, folder, groups[index], index == len(groups) - 1), range(len(groups))):
+        for tar, compressed, hashed in pool.map(lambda index: frame(zstd, folder, groups[index], index == len(groups) - 1), range(len(groups))):
             chunks.write(compressed)
             version.update(tar)
             frames.append(len(compressed))
-    return {"version": version.hexdigest(), "codec": "zstd", "files": len(names), "bytes": sum(sizes), "frames": frames, "parts": chunks.close()}
+            hashes.update(hashed)
+    return {"version": version.hexdigest(), "codec": "zstd", "files": len(names), "bytes": sum(sizes), "frames": frames, "parts": chunks.close(), "hashes": hashes}
 
 
 def tree(folder, entries):
